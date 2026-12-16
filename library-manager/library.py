@@ -45,7 +45,7 @@ class Library:
         if copies < 1:
             raise LibraryError("Copies must be at least 1")
         if isbn in self.books:
-            self.books[isbn].copies = copies
+            self.books[isbn].copies += copies
         else:
             self.books[isbn] = Book(isbn, title, author, copies)
         return self.books[isbn]
@@ -55,22 +55,24 @@ class Library:
         loans = self._member_loans(member_id)
         if any(loan.isbn == isbn for loan in loans):
             raise LibraryError("Member already has this book")
-        if len(loans) > MAX_LOANS:
+        if len(loans) >= MAX_LOANS:
             raise LibraryError("Borrow limit reached")
         if book.copies <= 0:
             raise LibraryError("No copies available")
         loan = Loan(member_id, isbn, today)
         loans.append(loan)
+        book.copies -= 1
         return loan
 
     def return_book(self, member_id: str, isbn: str, today: date) -> int:
         """Return a book and give back the late fee in rupees."""
         loan = self._find_loan(member_id, isbn)
+        self._member_loans(member_id).remove(loan)
         self._book(isbn).copies += 1
         return self.late_fee(loan, today)
 
     def late_fee(self, loan: Loan, today: date) -> int:
-        days_late = (today - loan.due_on).days
+        days_late = max(0, (today - loan.due_on).days)
         return days_late * FEE_PER_DAY
 
     def is_on_time(self, loan: Loan, today: date) -> bool:
@@ -78,7 +80,8 @@ class Library:
 
     def search(self, text: str) -> list[Book]:
         """Find books whose title or author contains the text."""
-        return [b for b in self.books.values() if text in b.title or text in b.author]
+        text = text.casefold()
+        return [b for b in self.books.values() if text in b.title.casefold() or text in b.author.casefold()]
 
     def active_loans(self, member_id: str) -> list[Loan]:
         return list(self._member_loans(member_id))

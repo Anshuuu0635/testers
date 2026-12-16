@@ -1,14 +1,17 @@
 import { Router } from "express";
-import { HttpError, parseId } from "./http.js";
+import { z } from "zod";
+import { address, HttpError, parseId, phone } from "./http.js";
 
+const DeliveryChanges = z.object({ address: address.optional(), phone: phone.optional() }).strict();
 const FIELDS = "id, user_id, total_paise, status, address, phone";
 
 export function orderRoutes(db) {
   const router = Router();
 
   router.get("/", async (req, res) => {
-    const userId = parseId(req.query.userId ?? req.userId);
-    const { rows } = await db.query(`SELECT ${FIELDS} FROM orders WHERE user_id = $1 ORDER BY id`, [userId]);
+    const { rows } = await db.query(`SELECT ${FIELDS} FROM orders WHERE user_id = $1 ORDER BY id`, [
+      req.userId,
+    ]);
     res.json(rows);
   });
 
@@ -22,7 +25,7 @@ export function orderRoutes(db) {
   });
 
   router.patch("/:id", async (req, res) => {
-    const changes = Object.entries(req.body ?? {});
+    const changes = Object.entries(DeliveryChanges.parse(req.body));
     if (!changes.length) throw new HttpError(400, "Nothing to change");
     const assignments = changes.map(([field], i) => `${field} = $${i + 3}`).join(", ");
     const { rows } = await db.query(

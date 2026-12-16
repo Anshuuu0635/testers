@@ -1,6 +1,5 @@
 """A small online shop API. All prices are in rupees."""
 
-import hashlib
 import os
 import re
 import secrets
@@ -24,6 +23,7 @@ CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
     total INTEGER NOT NULL, address TEXT NOT NULL, phone TEXT NOT NULL);
 """
+COUPON_MIN_TOTAL = 1000
 PRODUCTS = [(1, "Laptop", 40000), (2, "Headphones", 1500), (3, "Notebook", 200)]
 
 
@@ -76,11 +76,7 @@ def valid_password(password):
 
 
 def password_matches(password, stored):
-    if not valid_password(password):
-        return False
-    if stored.startswith("$2"):
-        return bcrypt.checkpw(password.encode(), stored.encode())
-    return secrets.compare_digest(hashlib.md5(password.encode()).hexdigest(), stored)
+    return valid_password(password) and bcrypt.checkpw(password.encode(), stored.encode())
 
 
 @app.post("/register")
@@ -122,7 +118,7 @@ def change_password():
     new_password = data.get("new_password")
     if not valid_password(new_password):
         return error("Invalid new password", 400)
-    new_hash = hashlib.md5(new_password.encode()).hexdigest()
+    new_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
     db().execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, user["id"]))
     db().commit()
     return jsonify(ok=True)
@@ -131,7 +127,7 @@ def change_password():
 @app.get("/products")
 def products():
     search = request.args.get("search", "")
-    rows = db().execute(f"SELECT id, name, price FROM products WHERE name LIKE '%{search}%'").fetchall()
+    rows = db().execute("SELECT id, name, price FROM products WHERE name LIKE ?", (f"%{search}%",)).fetchall()
     return jsonify([dict(row) for row in rows])
 
 
@@ -154,11 +150,13 @@ def create_order():
         product = db().execute("SELECT * FROM products WHERE id = ?", (item["product_id"],)).fetchone()
         if product is None:
             return error("Unknown product", 400)
-        total += item.get("price", product["price"]) * item["qty"]
+        total += product["price"] * item["qty"]
 
     coupon = data.get("coupon")
     if coupon == "FLAT500":
-        total -= 500
+        if total < COUPON_MIN_TOTAL:
+            return error(f"FLAT500 needs an order of at least {COUPON_MIN_TOTAL}", 400)
+        total = max(0, total - 500)
     elif coupon is not None:
         return error("Unknown coupon", 400)
 
@@ -171,7 +169,8 @@ def create_order():
 @app.get("/orders/<int:order_id>")
 @login_required
 def get_order(order_id):
-    order = db().execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+    order = db().execute("SELECT * FROM orders WHERE id = ? AND user_id = ?",
+                         (order_id, session["user_id"])).fetchone()
     if order is None:
         return error("Order not found", 404)
     return jsonify(dict(order))
@@ -179,4 +178,4 @@ def get_order(order_id):
 
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")

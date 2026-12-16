@@ -8,6 +8,7 @@ export class HttpError extends Error {
 }
 
 export const address = z.string().trim().min(5).max(200);
+export const quantity = z.number().int().min(1).max(10);
 export const phone = z.string().regex(/^\d{10}$/);
 
 export function requireUser(db) {
